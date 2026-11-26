@@ -96,8 +96,14 @@ class RemoteLink {
         // Only the paired desktop's messages, sealed with the key from its QR code, are read.
         if (data['from'] == desktop.id && sealed != null) {
           final text = await open(sealed, keyPair, desktop.publicKey);
-          final state = text == null ? null : parseRemoteState(text);
-          if (state != null) _dispatch(StateReceived(id, state));
+          switch (text == null ? null : parseDesktopMessage(text)) {
+            case final RemoteState state:
+              _dispatch(StateReceived(id, state));
+            case final RemoteFrame frame:
+              _dispatch(FrameReceived(id, frame));
+            case final RemotePointer pointer:
+              _dispatch(PointerReceived(id, pointer));
+          }
         }
         unawaited(_api.acknowledge(desktop.phoneId, [id]).catchError((_) {}));
       case 'unpaired':

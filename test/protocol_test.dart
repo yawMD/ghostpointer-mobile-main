@@ -148,6 +148,51 @@ void main() {
     });
   });
 
+  group('slideshow', () {
+    final runState = stateJson(status: 'acting').replaceFirst('"isAutoApproveOn":false', '"isAutoApproveOn":false,"runId":"1"');
+
+    test('reads frames and pointers, refusing broken ones', () {
+      final frame = parseDesktopMessage(frameJson()) as RemoteFrame;
+      expect(frame.image, [1, 2, 3]);
+      expect(frame.width, 960);
+      final pointer = parseDesktopMessage(pointerJson()) as RemotePointer;
+      expect((pointer.x, pointer.y, pointer.label), (0.5, 0.25, 'Click Send'));
+      expect(parseDesktopMessage(pointerJson(x: 1.5)), isNull);
+      expect(parseDesktopMessage(frameJson().replaceFirst('"width":960', '"width":0')), isNull);
+      expect(parseDesktopMessage('{"type":"frame","v":1}'), isNull);
+    });
+
+    test('puts each point on the last picture, repeating the picture for a second point', () {
+      var model = feed(const PhoneModel(), 's1', runState);
+      model = feed(model, 'f1', frameJson());
+      model = feed(model, 'p1', pointerJson());
+      model = feed(model, 'p2', pointerJson(id: 'p2', x: 0.9));
+      model = feed(model, 'f2', frameJson(id: 'f2'));
+      expect(model.visibleSlides.map((slide) => '${slide.frame.id}:${slide.pointer?.x}'), ['f1:0.5', 'f1:0.9', 'f2:null']);
+      expect(identical(feed(model, 'f2', frameJson(id: 'f2')), model), isTrue);
+    });
+
+    test("a new task's first picture starts a new slideshow, shown once the desktop shows that task", () {
+      var model = feed(const PhoneModel(), 's1', runState);
+      model = feed(model, 'f1', frameJson());
+      model = feed(model, 'f2', frameJson(id: 'f2', runId: '2'));
+      expect(model.slides.map((slide) => slide.frame.id), ['f2']);
+      expect(model.visibleSlides, isEmpty);
+      model = feed(model, 's2', runState.replaceFirst('"runId":"1"', '"runId":"2"').replaceFirst('"sentAt":1000', '"sentAt":3000'));
+      expect(model.visibleSlides.map((slide) => slide.frame.id), ['f2']);
+      expect(feed(model, 'p9', pointerJson(id: 'p9', runId: '1')).slides.last.pointer, isNull);
+    });
+
+    test('keeps at most 60 pictures', () {
+      var model = feed(const PhoneModel(), 's1', runState);
+      for (var at = 0; at < 70; at += 1) {
+        model = feed(model, 'f$at', frameJson(id: 'f$at'));
+      }
+      expect(model.slides.length, maximumSlides);
+      expect(model.slides.first.frame.id, 'f10');
+    });
+  });
+
   group('event stream', () {
     test('parses events split across chunks', () {
       var step = advanceSse('', 'event: message\ndata: {"a"');
@@ -158,3 +203,15 @@ void main() {
     });
   });
 }
+
+String frameJson({String id = 'f1', String runId = '1', int sentAt = 1000}) =>
+    jsonEncode({'type': 'frame', 'v': 1, 'id': id, 'sentAt': sentAt, 'runId': runId, 'jpegBase64': base64Encode([1, 2, 3]), 'width': 960, 'height': 600});
+String pointerJson({String id = 'p1', String runId = '1', double x = 0.5}) =>
+    jsonEncode({'type': 'pointer', 'v': 1, 'id': id, 'sentAt': 1100, 'runId': runId, 'x': x, 'y': 0.25, 'label': 'Click Send'});
+
+PhoneModel feed(PhoneModel model, String messageId, String json) => switch (parseDesktopMessage(json)) {
+  final RemoteState state => advancePhone(model, StateReceived(messageId, state)),
+  final RemoteFrame frame => advancePhone(model, FrameReceived(messageId, frame)),
+  final RemotePointer pointer => advancePhone(model, PointerReceived(messageId, pointer)),
+  _ => model,
+};

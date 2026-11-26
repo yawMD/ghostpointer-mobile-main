@@ -30,9 +30,13 @@ Future<void> main(List<String> arguments) async {
     if (event != 'message') continue;
     await api.acknowledge(phoneId, [data['id'] as String]);
     final text = await open(SealedBox.fromJson(data['sealed'])!, keys, invite.desktopPublicKey);
-    final state = text == null ? null : parseRemoteState(text);
-    stdout.writeln('phone: state ${state?.status} card ${state?.card?.action}');
-    final card = state?.card;
+    final message = text == null ? null : parseDesktopMessage(text);
+    if (message is RemoteFrame) stdout.writeln('phone: frame ${message.width}×${message.height}, ${message.image.length ~/ 1024} KB');
+    if (message is RemotePointer) stdout.writeln('phone: pointer at ${message.x}, ${message.y}: ${message.label}');
+    final state = message is RemoteState ? message : null;
+    if (state == null) continue;
+    stdout.writeln('phone: state ${state.status} card ${state.card?.action}');
+    final card = state.card;
     if (card != null) {
       await send(answerCommand(card.id, 'allow-once'));
       stdout.writeln('PHONE APPROVED ${card.id}');

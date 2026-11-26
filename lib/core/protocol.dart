@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 const remoteProtocolVersion = 1;
 
@@ -90,6 +91,7 @@ class RemoteState {
     required this.log,
     required this.isAutoApproveOn,
     this.canFollowUp = false,
+    this.runId = '',
   });
   final String id;
   final int sentAt;
@@ -105,6 +107,9 @@ class RemoteState {
 
   /// The task ended and can be continued with a follow-up.
   final bool canFollowUp;
+
+  /// The task's first step: a new task, a new slideshow.
+  final String runId;
 
   bool get isRunning => const {'starting', 'thinking', 'waiting-for-you', 'acting'}.contains(status);
 }
@@ -169,7 +174,63 @@ RemoteState? parseRemoteState(String plaintext) {
         : const [],
     isAutoApproveOn: value['isAutoApproveOn'] == true,
     canFollowUp: value['canFollowUp'] == true,
+    runId: _string(value['runId'], 64) ?? '',
   );
+}
+
+// ---------------------------------------------------------------- slideshow: screenshots and pointers
+
+/// A screenshot the agent looked at, shrunk for the phone.
+class RemoteFrame {
+  const RemoteFrame({required this.id, required this.sentAt, required this.runId, required this.image, required this.width, required this.height});
+  final String id;
+  final int sentAt;
+  final String runId;
+  final Uint8List image;
+  final int width;
+  final int height;
+}
+
+/// Where the agent is about to act on the last screenshot (0–1 across and down), and what it does.
+class RemotePointer {
+  const RemotePointer({required this.id, required this.sentAt, required this.runId, required this.x, required this.y, required this.label});
+  final String id;
+  final int sentAt;
+  final String runId;
+  final double x;
+  final double y;
+  final String label;
+}
+
+double? _share(Object? value) => value is num && value.isFinite && value >= 0 && value <= 1 ? value.toDouble() : null;
+
+/// Anything the desktop sends: a state, a frame or a pointer (null if it's none of them).
+Object? parseDesktopMessage(String plaintext) {
+  Object? value;
+  try {
+    value = jsonDecode(plaintext);
+  } catch (_) {
+    return null;
+  }
+  if (value is! Map || value['v'] != remoteProtocolVersion) return null;
+  switch (value['type']) {
+    case 'state':
+      return parseRemoteState(plaintext);
+    case 'frame':
+      final id = _string(value['id'], 64), image = _string(value['jpegBase64'], 3000000), sentAt = value['sentAt'], width = value['width'], height = value['height'];
+      if (id == null || image == null || sentAt is! int || width is! int || height is! int || width <= 0 || height <= 0) return null;
+      try {
+        return RemoteFrame(id: id, sentAt: sentAt, runId: _string(value['runId'], 64) ?? '', image: base64Decode(image), width: width, height: height);
+      } catch (_) {
+        return null;
+      }
+    case 'pointer':
+      final id = _string(value['id'], 64), sentAt = value['sentAt'], x = _share(value['x']), y = _share(value['y']);
+      if (id == null || sentAt is! int || x == null || y == null) return null;
+      return RemotePointer(id: id, sentAt: sentAt, runId: _string(value['runId'], 64) ?? '', x: x, y: y, label: _string(value['label'], 300) ?? '');
+    default:
+      return null;
+  }
 }
 
 // ---------------------------------------------------------------- phone → desktop

@@ -6,7 +6,9 @@ import '../core/phone_model.dart';
 import '../core/protocol.dart';
 import '../services/remote_link.dart';
 import '../services/storage.dart';
+import '../ui/screen_picture.dart';
 import '../ui/theme.dart';
+import 'slideshow.dart';
 
 /// The paired desktop's agent, live: what it's doing, the card it's waiting on, its steps, Stop.
 class HomeScreen extends StatefulWidget {
@@ -87,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: Text('Waiting for your computer…')))
               else ...[
                 _TaskHeader(state: state),
+                if (model.visibleSlides.isNotEmpty) ...[const SizedBox(height: 16), _LiveView(slides: model.visibleSlides, link: widget.link, isRunning: state.isRunning)],
                 if (card != null) ...[const SizedBox(height: 16), CardPanel(key: ValueKey(card.id), card: card, link: widget.link)],
                 const SizedBox(height: 24),
                 if (state.log.isNotEmpty) Text('Steps', style: Theme.of(context).textTheme.titleSmall),
@@ -169,6 +172,38 @@ class _BottomBarState extends State<_BottomBar> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The latest screenshot, with the cursor flying to where the agent acts. Tap for every step.
+class _LiveView extends StatelessWidget {
+  const _LiveView({required this.slides, required this.link, required this.isRunning});
+  final List<Slide> slides;
+  final RemoteLink link;
+  final bool isRunning;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = slides.length - 1;
+    final text = Theme.of(context).textTheme;
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SlideshowScreen(link: link, initialIndex: last))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ScreenPicture(slide: slides[last], from: pointBefore(slides, last)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (isRunning) ...[const Icon(Icons.circle, size: 8), const SizedBox(width: 6), Text('LIVE', style: text.labelSmall?.copyWith(letterSpacing: 1))],
+              if (isRunning) const SizedBox(width: 10),
+              Expanded(child: Text(slides[last].pointer?.label ?? 'Looking at the screen', style: text.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              Text('All ${slides.length} steps ›', style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ],
       ),
     );
   }
