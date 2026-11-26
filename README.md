@@ -1,9 +1,8 @@
 # Ghostpointer for your phone
 
-The Flutter app (iOS and Android) that follows the Ghostpointer agent on your computer: see what it's doing, answer its questions, approve what it wants to send, and stop it, from anywhere. It talks only to the Ghostpointer backend in `../backend`; everything between the phone and the computer is sealed on the two devices. See `../docs/remote-protocol.md`.
+The Flutter app (iOS and Android) that follows the Ghostpointer agent on your computer: see what it's doing, answer its questions, approve what it wants to send, and stop it, from anywhere. It talks only to the Ghostpointer backend (the ghostpointer-backend-main repo); everything between the phone and the computer is sealed on the two devices. The protocol and security notes live with the desktop app's docs (remote-protocol.md).
 
 ```bash
-cd mobile
 flutter pub get
 flutter test
 flutter analyze
