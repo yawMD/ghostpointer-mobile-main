@@ -79,7 +79,18 @@ class RemoteLogEntry {
 }
 
 class RemoteState {
-  const RemoteState({required this.id, required this.sentAt, required this.seq, required this.desktopName, required this.status, required this.task, required this.card, required this.log, required this.isAutoApproveOn});
+  const RemoteState({
+    required this.id,
+    required this.sentAt,
+    required this.seq,
+    required this.desktopName,
+    required this.status,
+    required this.task,
+    required this.card,
+    required this.log,
+    required this.isAutoApproveOn,
+    this.canFollowUp = false,
+  });
   final String id;
   final int sentAt;
   final int seq;
@@ -91,6 +102,9 @@ class RemoteState {
   final RemoteCard? card;
   final List<RemoteLogEntry> log;
   final bool isAutoApproveOn;
+
+  /// The task ended and can be continued with a follow-up.
+  final bool canFollowUp;
 
   bool get isRunning => const {'starting', 'thinking', 'waiting-for-you', 'acting'}.contains(status);
 }
@@ -154,6 +168,7 @@ RemoteState? parseRemoteState(String plaintext) {
           }).whereType<RemoteLogEntry>().toList()
         : const [],
     isAutoApproveOn: value['isAutoApproveOn'] == true,
+    canFollowUp: value['canFollowUp'] == true,
   );
 }
 
@@ -175,6 +190,17 @@ Map<String, Object> answerCommand(String cardId, Answer answer, {String? text}) 
 };
 Map<String, Object> holdCommand(String cardId) => {'type': 'hold', 'cardId': cardId};
 Map<String, Object> stopCommand() => {'type': 'stop'};
+
+/// Typed to the agent: read at its next step while it works, or continues a finished task.
+Map<String, Object> messageCommand(String text) => {'type': 'message', 'text': text.trim()};
+
+/// Where the message box shows, and what it says: null when there's nothing to send a message to,
+/// or when the card showing has its own answer box (a question, or paused).
+String? composerHint(RemoteState state, RemoteCard? card) {
+  if (card != null && (card.mode == 'question' || card.mode == 'paused')) return null;
+  if (state.isRunning) return 'Message the agent';
+  return state.canFollowUp ? 'Follow up on this task' : null;
+}
 
 // ---------------------------------------------------------------- what a card offers
 

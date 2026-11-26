@@ -88,6 +88,20 @@ void main() {
       expect(helloCommand(proof: 'p'), {'type': 'hello', 'proof': 'p'});
       expect(stopCommand(), {'type': 'stop'});
       expect(holdCommand('card-0001'), {'type': 'hold', 'cardId': 'card-0001'});
+      expect(messageCommand('  also cc Tom '), {'type': 'message', 'text': 'also cc Tom'});
+    });
+
+    test('the message box shows while the agent works or to follow up, but not over a card with its own box', () {
+      final running = parseRemoteState(stateJson(status: 'acting'))!;
+      final done = parseRemoteState(stateJson(status: 'done'))!;
+      final followable = parseRemoteState(stateJson(status: 'done').replaceFirst('"isAutoApproveOn":false', '"isAutoApproveOn":false,"canFollowUp":true'))!;
+      RemoteCard card(String mode) => RemoteCard(id: 'c', mode: mode, kind: 'computer', step: 1, action: 'a');
+      expect(composerHint(running, null), 'Message the agent');
+      expect(composerHint(running, card('approve')), 'Message the agent');
+      expect(composerHint(running, card('question')), isNull);
+      expect(composerHint(running, card('paused')), isNull);
+      expect(composerHint(followable, null), 'Follow up on this task');
+      expect(composerHint(done, null), isNull);
     });
 
     test('cards offer the same buttons as the desktop', () {

@@ -137,6 +137,8 @@ class RemoteLink {
 
   Future<void> stopAgent() => _sendShowingProblems(stopCommand());
 
+  Future<void> sendMessage(String text) => _sendShowingProblems(messageCommand(text));
+
   Future<void> unpair() async {
     try {
       await _api.unpair(desktop.id, desktop.phoneId);

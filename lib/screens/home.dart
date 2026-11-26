@@ -95,17 +95,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ],
           ),
         ),
-        bottomNavigationBar: state != null && state.isRunning
-            ? SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: OutlinedButton.icon(onPressed: widget.link.stopAgent, icon: const Icon(Icons.stop), label: const Text('Stop the agent')),
-                ),
-              )
-            : null,
+        bottomNavigationBar: state == null ? null : _BottomBar(state: state, card: card, link: widget.link),
       );
     },
   );
+}
+
+/// The message box (while the agent works, or to follow up once it's done) and Stop.
+class _BottomBar extends StatefulWidget {
+  const _BottomBar({required this.state, required this.card, required this.link});
+  final RemoteState state;
+  final RemoteCard? card;
+  final RemoteLink link;
+
+  @override
+  State<_BottomBar> createState() => _BottomBarState();
+}
+
+class _BottomBarState extends State<_BottomBar> {
+  final _text = TextEditingController();
+  bool _isSending = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final text = _text.text.trim();
+    if (text.isEmpty || _isSending) return;
+    setState(() => _isSending = true);
+    await widget.link.sendMessage(text);
+    if (!mounted) return;
+    // Kept if it couldn't be sent (the problem shows above), so nothing typed is lost.
+    if (widget.link.model.value.problem == null) _text.clear();
+    setState(() => _isSending = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = composerHint(widget.state, widget.card);
+    if (hint == null && !widget.state.isRunning) return const SizedBox.shrink();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, 12 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hint != null)
+              TextField(
+                controller: _text,
+                minLines: 1,
+                maxLines: 5,
+                maxLength: 4000,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _send(),
+                decoration: InputDecoration(
+                  hintText: hint,
+                  counterText: '',
+                  suffixIcon: IconButton(
+                    tooltip: 'Send',
+                    onPressed: _isSending ? null : _send,
+                    icon: _isSending ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward),
+                  ),
+                ),
+              ),
+            if (widget.state.isRunning) ...[
+              if (hint != null) const SizedBox(height: 8),
+              OutlinedButton.icon(onPressed: widget.link.stopAgent, icon: const Icon(Icons.stop), label: const Text('Stop the agent')),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ConnectionLine extends StatelessWidget {
