@@ -17,6 +17,13 @@ class ApiError implements Exception {
   String toString() => message;
 }
 
+class AgentChat {
+  const AgentChat({required this.id, required this.title, required this.updatedAt});
+  final String id;
+  final String title;
+  final DateTime? updatedAt;
+}
+
 class Api {
   Api({required this.server, required this.token, http.Client? client}) : _client = client ?? http.Client();
   final String server;
@@ -120,6 +127,29 @@ class Api {
       }
     }
   }
+
+  // ---------------------------------------------------------------- Chats (agent tasks)
+
+  /// Chats that include an agent task, newest first.
+  Future<List<AgentChat>> agentChats() async {
+    final body = await _json(_client.get(Uri.parse('$server/v1/conversations'), headers: _headers), 'load your tasks');
+    final list = body['conversations'];
+    return list is List
+        ? list.whereType<Map>().where((chat) => chat['hasAgent'] == true).map((chat) => AgentChat(id: chat['id'] as String, title: (chat['title'] as String?) ?? 'Task', updatedAt: DateTime.tryParse((chat['updatedAt'] as String?) ?? ''))).toList()
+        : [];
+  }
+
+  Future<Map<String, dynamic>> conversation(String id) => _json(_client.get(Uri.parse('$server/v1/conversations/$id'), headers: _headers), 'load this task');
+
+  Future<List<Map<String, String>>> fillProcessInputs(String processId, String text) async {
+    final body = await _json(_client.post(Uri.parse('$server/v1/processes/$processId/fill'), headers: _headers, body: jsonEncode({'text': text})), 'read those details');
+    final rows = body['rows'];
+    return rows is List ? rows.whereType<Map>().map((row) => {for (final entry in row.entries) if (entry.key is String && entry.value is String) entry.key as String: entry.value as String}).toList() : [];
+  }
+
+  /// A step screenshot from Chats (needs this phone's sign-in).
+  String attachmentUrl(String id) => '$server/v1/attachments/$id';
+  Map<String, String> get authorization => {'authorization': 'Bearer $token'};
 
   void close() => _client.close();
 }

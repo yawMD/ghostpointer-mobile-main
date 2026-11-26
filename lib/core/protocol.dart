@@ -92,6 +92,7 @@ class RemoteState {
     required this.isAutoApproveOn,
     this.canFollowUp = false,
     this.runId = '',
+    this.setup = const RemoteSetup(),
   });
   final String id;
   final int sentAt;
@@ -110,6 +111,9 @@ class RemoteState {
 
   /// The task's first step: a new task, a new slideshow.
   final String runId;
+
+  /// What the New task and Watch me forms need.
+  final RemoteSetup setup;
 
   bool get isRunning => const {'starting', 'thinking', 'waiting-for-you', 'acting'}.contains(status);
 }
@@ -175,7 +179,113 @@ RemoteState? parseRemoteState(String plaintext) {
     isAutoApproveOn: value['isAutoApproveOn'] == true,
     canFollowUp: value['canFollowUp'] == true,
     runId: _string(value['runId'], 64) ?? '',
+    setup: _parseSetup(value['setup']),
   );
+}
+
+// ---------------------------------------------------------------- what the desktop offers
+
+class ProcessInput {
+  const ProcessInput({required this.key, required this.label, required this.description, this.example, required this.isSecret});
+  final String key;
+  final String label;
+  final String description;
+  final String? example;
+  final bool isSecret;
+}
+
+/// A Watch me process saved on the desktop.
+class RemoteProcess {
+  const RemoteProcess({required this.id, required this.name, required this.summary, required this.steps, required this.inputs});
+  final String id;
+  final String name;
+  final String summary;
+  final List<String> steps;
+  final List<ProcessInput> inputs;
+
+  List<ProcessInput> get ordinaryInputs => inputs.where((input) => !input.isSecret).toList();
+  List<ProcessInput> get secretInputs => inputs.where((input) => input.isSecret).toList();
+}
+
+class RemoteSetup {
+  const RemoteSetup({this.isComputerAvailable = false, this.isStudyModeOn = false, this.connectors = const [], this.canAskColleague = false, this.processes = const [], this.batchProcessId, this.batchStatuses = const {}});
+  final bool isComputerAvailable;
+  final bool isStudyModeOn;
+  final List<String> connectors;
+  final bool canAskColleague;
+  final List<RemoteProcess> processes;
+
+  /// A process running several times: its id, and each run's status (pending · running · done · failed · stopped).
+  final String? batchProcessId;
+  final Map<String, String> batchStatuses;
+}
+
+RemoteSetup _parseSetup(Object? value) {
+  if (value is! Map) return const RemoteSetup();
+  List<String> strings(Object? list) => list is List ? list.whereType<String>().toList() : const [];
+  final processes = value['processes'];
+  final batch = value['batch'];
+  return RemoteSetup(
+    isComputerAvailable: value['isComputerAvailable'] == true,
+    isStudyModeOn: value['isStudyModeOn'] == true,
+    connectors: strings(value['connectors']),
+    canAskColleague: value['canAskColleague'] == true,
+    processes: processes is List
+        ? processes.whereType<Map>().map((process) {
+            final id = _string(process['id'], 64), name = _string(process['name'], 200);
+            if (id == null || name == null) return null;
+            final inputs = process['inputs'];
+            return RemoteProcess(
+              id: id,
+              name: name,
+              summary: _string(process['summary']) ?? '',
+              steps: strings(process['steps']),
+              inputs: inputs is List
+                  ? inputs.whereType<Map>().map((input) {
+                      final key = _string(input['key'], 60), label = _string(input['label'], 200);
+                      return key == null || label == null
+                          ? null
+                          : ProcessInput(key: key, label: label, description: _string(input['description']) ?? '', example: _string(input['example']), isSecret: input['isSecret'] == true);
+                    }).whereType<ProcessInput>().toList()
+                  : const [],
+            );
+          }).whereType<RemoteProcess>().toList()
+        : const [],
+    batchProcessId: batch is Map ? _string(batch['processId'], 64) : null,
+    batchStatuses: batch is Map && batch['statuses'] is Map ? {for (final entry in (batch['statuses'] as Map).entries) if (entry.key is String && entry.value is String) entry.key as String: entry.value as String} : const {},
+  );
+}
+
+/// A screen on the desktop to choose for a task.
+class ScreenOption {
+  const ScreenOption({required this.id, required this.title, required this.detail, this.thumbnail});
+  final String id;
+  final String title;
+  final String detail;
+  final Uint8List? thumbnail;
+}
+
+class RemoteScreens {
+  const RemoteScreens(this.screens);
+  final List<ScreenOption> screens;
+}
+
+/// Why something this phone asked for didn't happen.
+class RemoteNotice {
+  const RemoteNotice(this.id, this.text);
+  final String id;
+  final String text;
+}
+
+Uint8List? _dataUrlBytes(String? dataUrl) {
+  if (dataUrl == null) return null;
+  final comma = dataUrl.indexOf(',');
+  if (!dataUrl.startsWith('data:image/') || comma < 0) return null;
+  try {
+    return base64Decode(dataUrl.substring(comma + 1));
+  } catch (_) {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------- slideshow: screenshots and pointers
@@ -224,6 +334,18 @@ Object? parseDesktopMessage(String plaintext) {
       } catch (_) {
         return null;
       }
+    case 'screens':
+      final screens = value['screens'];
+      if (screens is! List) return null;
+      return RemoteScreens(
+        screens.whereType<Map>().map((screen) {
+          final id = _string(screen['id'], 20), title = _string(screen['title'], 200);
+          return id == null || title == null ? null : ScreenOption(id: id, title: title, detail: _string(screen['detail'], 400) ?? '', thumbnail: _dataUrlBytes(_string(screen['thumbnailDataUrl'], 2000000)));
+        }).whereType<ScreenOption>().toList(),
+      );
+    case 'notice':
+      final id = _string(value['id'], 64), text = _string(value['text'], 2000);
+      return id == null || text == null ? null : RemoteNotice(id, text);
     case 'pointer':
       final id = _string(value['id'], 64), sentAt = value['sentAt'], x = _share(value['x']), y = _share(value['y']);
       if (id == null || sentAt is! int || x == null || y == null) return null;
@@ -254,6 +376,64 @@ Map<String, Object> stopCommand() => {'type': 'stop'};
 
 /// Typed to the agent: read at its next step while it works, or continues a finished task.
 Map<String, Object> messageCommand(String text) => {'type': 'message', 'text': text.trim()};
+
+Map<String, Object> startCommand(String task, {required bool allowComputer, String? displayId}) => {
+  'type': 'start',
+  'task': task.trim(),
+  'allowComputer': allowComputer,
+  'displayId': ?displayId,
+};
+Map<String, Object> setAutoApproveCommand(bool isOn) => {'type': 'set-auto-approve', 'isOn': isOn};
+Map<String, Object> setStudyModeCommand(bool isOn) => {'type': 'set-study-mode', 'isOn': isOn};
+Map<String, Object> listScreensCommand() => {'type': 'list-screens'};
+Map<String, Object> continueCommand(String conversationId, String text) => {'type': 'continue', 'conversationId': conversationId, 'text': text.trim()};
+
+/// One run of a process: the phone's row id and the values for its ordinary inputs.
+class ProcessRow {
+  const ProcessRow(this.id, this.values);
+  final String id;
+  final Map<String, String> values;
+}
+
+Map<String, Object> runProcessCommand(String processId, List<ProcessRow> rows, Map<String, String> secrets, {String? displayId}) => {
+  'type': 'run-process',
+  'processId': processId,
+  'rows': [
+    for (final row in rows) {'id': row.id, 'values': {for (final entry in row.values.entries) entry.key: entry.value.trim()}},
+  ],
+  'secrets': secrets,
+  'displayId': ?displayId,
+};
+
+/// Why a task can't start yet (the desktop checks again), or null: the Agents window's rules.
+String? newTaskProblem(RemoteState state, String task, {required bool allowComputer}) {
+  if (state.isRunning) return 'The agent is working on a task. Stop it or wait for it to finish.';
+  if (task.trim().isEmpty) return 'Type what the agent should do.';
+  final setup = state.setup;
+  final hasTools = setup.connectors.isNotEmpty || (allowComputer && setup.isComputerAvailable) || setup.canAskColleague;
+  return hasTools ? null : 'Add a connector on your computer${setup.isComputerAvailable ? ', or let it use the mouse and keyboard' : ''} first.';
+}
+
+/// Why a process can't run with these details yet, or null. Rows with nothing filled in are skipped.
+String? processRunProblem(RemoteProcess process, List<ProcessRow> rows, Map<String, String> secrets) {
+  final ordinary = process.ordinaryInputs;
+  if (process.secretInputs.any((input) => (secrets[input.key] ?? '').isEmpty)) return 'Fill in ${process.secretInputs.map((input) => input.label).join(', ')}.';
+  if (ordinary.isEmpty) return null;
+  final filled = rows.where((row) => ordinary.any((input) => (row.values[input.key] ?? '').trim().isNotEmpty)).toList();
+  if (filled.isEmpty) return 'Fill in the details for at least one run.';
+  for (final row in filled) {
+    final missing = ordinary.where((input) => (row.values[input.key] ?? '').trim().isEmpty).map((input) => input.label).toList();
+    if (missing.isNotEmpty) return 'Run ${rows.indexOf(row) + 1} needs ${missing.join(', ')}.';
+  }
+  return null;
+}
+
+/// The rows that have something filled in (empty ones are left out of the run).
+List<ProcessRow> rowsToRun(RemoteProcess process, List<ProcessRow> rows) {
+  final ordinary = process.ordinaryInputs;
+  if (ordinary.isEmpty) return rows.isEmpty ? const [ProcessRow('row-1', {})] : [ProcessRow(rows.first.id, const {})];
+  return rows.where((row) => ordinary.any((input) => (row.values[input.key] ?? '').trim().isNotEmpty)).toList();
+}
 
 /// Where the message box shows, and what it says: null when there's nothing to send a message to,
 /// or when the card showing has its own answer box (a question, or paused).

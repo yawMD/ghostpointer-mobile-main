@@ -14,7 +14,7 @@ class Slide {
 }
 
 class PhoneModel {
-  const PhoneModel({this.connection = Connection.connecting, this.state, this.answeredCardId, this.problem, this.seenIds = const [], this.slides = const []});
+  const PhoneModel({this.connection = Connection.connecting, this.state, this.answeredCardId, this.problem, this.seenIds = const [], this.slides = const [], this.screens, this.notice});
   final Connection connection;
 
   /// The desktop's latest state (null until the first arrives).
@@ -29,6 +29,12 @@ class PhoneModel {
 
   /// The current task's pictures, oldest first (at most 60).
   final List<Slide> slides;
+
+  /// The desktop's screens, once asked for (New task, Watch me).
+  final List<ScreenOption>? screens;
+
+  /// Why something asked from this phone didn't happen (shown once, then dismissed).
+  final RemoteNotice? notice;
 
   /// The pictures of the task the desktop shows now (a newer task's pictures replace these).
   List<Slide> get visibleSlides {
@@ -51,6 +57,9 @@ class PhoneModel {
     bool clearProblem = false,
     List<String>? seenIds,
     List<Slide>? slides,
+    List<ScreenOption>? screens,
+    RemoteNotice? notice,
+    bool clearNotice = false,
   }) => PhoneModel(
     connection: connection ?? this.connection,
     state: state ?? this.state,
@@ -58,6 +67,8 @@ class PhoneModel {
     problem: clearProblem ? null : (problem ?? this.problem),
     seenIds: seenIds ?? this.seenIds,
     slides: slides ?? this.slides,
+    screens: screens ?? this.screens,
+    notice: clearNotice ? null : (notice ?? this.notice),
   );
 }
 
@@ -107,6 +118,21 @@ class PointerReceived extends PhoneEvent {
   final RemotePointer pointer;
 }
 
+class ScreensReceived extends PhoneEvent {
+  const ScreensReceived(this.screens);
+  final List<ScreenOption> screens;
+}
+
+class NoticeReceived extends PhoneEvent {
+  const NoticeReceived(this.messageId, this.notice);
+  final String messageId;
+  final RemoteNotice notice;
+}
+
+class NoticeShown extends PhoneEvent {
+  const NoticeShown();
+}
+
 class Problem extends PhoneEvent {
   const Problem(this.message);
   final String? message;
@@ -125,6 +151,9 @@ PhoneModel advancePhone(PhoneModel model, PhoneEvent event) => switch (event) {
   StateReceived(:final messageId, :final state) => _receive(model, messageId, state),
   FrameReceived(:final messageId, :final frame) => _seen(model, messageId) ?? _addFrame(model, messageId, frame),
   PointerReceived(:final messageId, :final pointer) => _seen(model, messageId) ?? _addPointer(model, messageId, pointer),
+  ScreensReceived(:final screens) => model.copyWith(screens: screens),
+  NoticeReceived(:final messageId, :final notice) => _seen(model, messageId) ?? model.copyWith(seenIds: _remember(model, messageId), notice: notice),
+  NoticeShown() => model.copyWith(clearNotice: true),
 };
 
 PhoneModel? _seen(PhoneModel model, String messageId) => model.seenIds.contains(messageId) ? model : null;

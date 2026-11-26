@@ -6,6 +6,8 @@ import 'package:ghostpointer_mobile/core/phone_model.dart';
 import 'package:ghostpointer_mobile/core/protocol.dart';
 import 'package:ghostpointer_mobile/core/sealed_box.dart';
 import 'package:ghostpointer_mobile/screens/home.dart';
+import 'package:ghostpointer_mobile/screens/new_task.dart';
+import 'package:ghostpointer_mobile/screens/processes.dart';
 import 'package:ghostpointer_mobile/services/remote_link.dart';
 import 'package:ghostpointer_mobile/services/storage.dart';
 import 'package:ghostpointer_mobile/ui/screen_picture.dart';
@@ -97,5 +99,53 @@ void main() {
     expect(picture.top, greaterThanOrEqualTo(0));
     expect(box.top, greaterThan(picture.bottom));
     expect(box.bottom, lessThanOrEqualTo(screenHeight - 336));
+  });
+
+  testWidgets('New task and a Watch me process fit a phone, with every desktop choice', (tester) async {
+    tester.view.physicalSize = const Size(1179, 2556);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    const process = RemoteProcess(
+      id: 'proc-0001',
+      name: 'Add a customer to the CRM with a long name that wraps',
+      summary: 'Adds a customer',
+      steps: ['Open the CRM', 'Click New'],
+      inputs: [
+        ProcessInput(key: 'name', label: 'Name', description: 'Customer name', example: 'Ada', isSecret: false),
+        ProcessInput(key: 'password', label: 'Password', description: 'CRM password', isSecret: true),
+      ],
+    );
+    final state = RemoteState(
+      id: 's',
+      sentAt: 1,
+      seq: 1,
+      desktopName: 'MacBook',
+      status: 'done',
+      task: '',
+      card: null,
+      log: const [],
+      isAutoApproveOn: false,
+      setup: const RemoteSetup(isComputerAvailable: true, connectors: ['Gmail', 'Notion'], processes: [process]),
+    );
+    final link = _link(PhoneModel(connection: Connection.live, state: state, screens: const [ScreenOption(id: '1', title: 'Left screen', detail: 'Built-in'), ScreenOption(id: '2', title: 'Right screen', detail: 'LG')]));
+
+    await tester.pumpWidget(MaterialApp(theme: lightTheme(), home: NewTaskScreen(link: link)));
+    await tester.pumpAndSettle();
+    expect(find.text('Let it use my mouse and keyboard'), findsOneWidget);
+    expect(find.text('Submit for me without asking'), findsOneWidget);
+    expect(find.text('Study mode'), findsOneWidget);
+    await tester.tap(find.text('Let it use my mouse and keyboard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Which screen should it work on?'), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(theme: lightTheme(), home: ProcessRunScreen(link: link, processId: 'proc-0001')));
+    await tester.pumpAndSettle();
+    expect(find.text('Run 1'), findsOneWidget);
+    await tester.tap(find.text('Add another run'));
+    await tester.pumpAndSettle();
+    expect(find.text('Run 2'), findsOneWidget);
+    await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Password'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
+    expect(find.text('Which screen should it work on?'), findsOneWidget);
   });
 }

@@ -8,6 +8,9 @@ import '../services/remote_link.dart';
 import '../services/storage.dart';
 import '../ui/screen_picture.dart';
 import '../ui/theme.dart';
+import 'history.dart';
+import 'new_task.dart';
+import 'processes.dart';
 import 'slideshow.dart';
 
 /// The paired desktop's agent, live: what it's doing, the card it's waiting on, its steps, Stop.
@@ -27,10 +30,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.link.model.addListener(_showNotice);
   }
+
+  /// Something asked from here didn't happen (e.g. a task is already running): say why, once.
+  void _showNotice() {
+    final notice = widget.link.model.value.notice;
+    if (notice == null || !mounted) return;
+    widget.link.noticeShown();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice.text), behavior: SnackBarBehavior.floating));
+  }
+
+  void _open(Widget screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+
+  void _openSettings(RemoteState state) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => ValueListenableBuilder<PhoneModel>(
+      valueListenable: widget.link.model,
+      builder: (context, model, _) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: SettingSwitches(link: widget.link, state: model.state ?? state))),
+    ),
+  );
 
   @override
   void dispose() {
+    widget.link.model.removeListener(_showNotice);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -74,9 +98,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             children: [Text(state?.desktopName ?? widget.link.desktop.name), _ConnectionLine(model: model)],
           ),
           actions: [
+            if (state != null) IconButton(tooltip: 'New task', onPressed: state.isRunning ? null : () => _open(NewTaskScreen(link: widget.link)), icon: const Icon(Icons.add)),
             PopupMenuButton<String>(
-              onSelected: _menu,
-              itemBuilder: (_) => const [PopupMenuItem(value: 'unpair', child: Text('Unpair this computer')), PopupMenuItem(value: 'sign-out', child: Text('Sign out'))],
+              onSelected: (choice) => switch (choice) {
+                'watch-me' => _open(ProcessesScreen(link: widget.link)),
+                'history' => _open(HistoryScreen(link: widget.link)),
+                'settings' => state == null ? null : _openSettings(state),
+                _ => _menu(choice),
+              },
+              itemBuilder: (_) => [
+                if (state != null) ...const [
+                  PopupMenuItem(value: 'watch-me', child: Text('Watch me processes')),
+                  PopupMenuItem(value: 'history', child: Text('Earlier tasks')),
+                  PopupMenuItem(value: 'settings', child: Text('Settings')),
+                  PopupMenuDivider(),
+                ],
+                const PopupMenuItem(value: 'unpair', child: Text('Unpair this computer')),
+                const PopupMenuItem(value: 'sign-out', child: Text('Sign out')),
+              ],
             ),
           ],
         ),
@@ -115,6 +154,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         padding: pagePadding,
                         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                         children: [
+                          if (!state.isRunning) ...[
+                            FilledButton.icon(onPressed: () => _open(NewTaskScreen(link: widget.link)), icon: const Icon(Icons.add), label: const Text('New task')),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(child: OutlinedButton.icon(onPressed: () => _open(ProcessesScreen(link: widget.link)), icon: const Icon(Icons.replay_circle_filled_outlined), label: const Text('Watch me'))),
+                                const SizedBox(width: 8),
+                                Expanded(child: OutlinedButton.icon(onPressed: () => _open(HistoryScreen(link: widget.link)), icon: const Icon(Icons.history), label: const Text('Earlier tasks'))),
+                              ],
+                            ),
+                            const SizedBox(height: 24),
+                          ],
                           if (card != null) ...[CardPanel(key: ValueKey(card.id), card: card, link: widget.link), const SizedBox(height: 24)],
                           if (state.log.isNotEmpty) Text('Steps', style: Theme.of(context).textTheme.titleSmall),
                           ...state.log.reversed.map((entry) => _LogRow(entry: entry)),

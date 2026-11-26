@@ -103,6 +103,10 @@ class RemoteLink {
               _dispatch(FrameReceived(id, frame));
             case final RemotePointer pointer:
               _dispatch(PointerReceived(id, pointer));
+            case final RemoteScreens screens:
+              _dispatch(ScreensReceived(screens.screens));
+            case final RemoteNotice notice:
+              _dispatch(NoticeReceived(id, notice));
           }
         }
         unawaited(_api.acknowledge(desktop.phoneId, [id]).catchError((_) {}));
@@ -144,6 +148,18 @@ class RemoteLink {
   Future<void> stopAgent() => _sendShowingProblems(stopCommand());
 
   Future<void> sendMessage(String text) => _sendShowingProblems(messageCommand(text));
+
+  Future<void> startTask(String task, {required bool allowComputer, String? displayId}) => _sendShowingProblems(startCommand(task, allowComputer: allowComputer, displayId: displayId));
+  Future<void> setAutoApprove(bool isOn) => _sendShowingProblems(setAutoApproveCommand(isOn));
+  Future<void> setStudyMode(bool isOn) => _sendShowingProblems(setStudyModeCommand(isOn));
+  Future<void> requestScreens() => _sendShowingProblems(listScreensCommand());
+  Future<void> continueTask(String conversationId, String text) => _sendShowingProblems(continueCommand(conversationId, text));
+  Future<void> runProcess(String processId, List<ProcessRow> rows, Map<String, String> secrets, {String? displayId}) =>
+      _sendShowingProblems(runProcessCommand(processId, rows, secrets, displayId: displayId));
+  void noticeShown() => _dispatch(const NoticeShown());
+
+  /// Chats on the server (this phone's own sign-in): the same history as the desktop's Chats page.
+  Api get api => _api;
 
   Future<void> unpair() async {
     try {
