@@ -12,6 +12,11 @@ class AppLock {
   DateTime? _unlockedAt;
   DateTime? _leftAt;
   bool _isAsking = false;
+  bool _isDevelopmentOpen = false;
+
+  /// A debug build (the simulator's Face ID and passcode often can't be used): the lock offers
+  /// "open without checking". Never in a release build.
+  static bool get isDevelopmentBuild => kDebugMode;
 
   /// Locked: the app shows only the lock screen.
   final isLocked = ValueNotifier(true);
@@ -45,11 +50,13 @@ class AppLock {
   }
 
   /// Before something sensitive: asks again unless the owner unlocked in the last 30 seconds.
-  Future<bool> confirm(String reason) async => isWithinGrace(_unlockedAt, DateTime.now()) || await unlock(reason);
+  Future<bool> confirm(String reason) async => (_isDevelopmentOpen && isDevelopmentBuild) || isWithinGrace(_unlockedAt, DateTime.now()) || await unlock(reason);
 
-  /// Development only (a simulator with no passcode): opens without checking. Never in release builds.
+  /// Development only (debug builds): opens without checking, until the app restarts. Never in
+  /// release builds.
   void unlockForDevelopment() {
     if (!kDebugMode) return;
+    _isDevelopmentOpen = true;
     _unlockedAt = DateTime.now();
     isLocked.value = false;
   }
@@ -60,7 +67,7 @@ class AppLock {
   }
 
   void returned() {
-    if (_isAsking) return;
+    if (_isAsking || (_isDevelopmentOpen && isDevelopmentBuild)) return;
     if (shouldLockOnReturn(_leftAt, DateTime.now())) {
       _unlockedAt = null;
       isLocked.value = true;

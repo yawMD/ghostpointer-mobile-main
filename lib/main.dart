@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/home.dart';
@@ -84,7 +83,8 @@ class _LockScreenState extends State<LockScreen> {
     widget.lock.isAvailable().then((isAvailable) {
       if (!mounted) return;
       setState(() => _isAvailable = isAvailable);
-      if (isAvailable) widget.lock.unlock('Unlock Ghostpointer');
+      // Debug builds wait for a button (the simulator's prompt can hang); release builds ask at once.
+      if (isAvailable && !AppLock.isDevelopmentBuild) widget.lock.unlock('Unlock Ghostpointer');
     });
   }
 
@@ -112,9 +112,9 @@ class _LockScreenState extends State<LockScreen> {
               ),
               const Spacer(),
               if (_isAvailable == true) FilledButton(onPressed: () => widget.lock.unlock('Unlock Ghostpointer'), child: const Text('Unlock')),
-              if (_isAvailable == false && kDebugMode) ...[
+              if (AppLock.isDevelopmentBuild) ...[
                 const SizedBox(height: 8),
-                OutlinedButton(onPressed: widget.lock.unlockForDevelopment, child: const Text('Development: open without a passcode')),
+                OutlinedButton(onPressed: widget.lock.unlockForDevelopment, child: const Text('Development: open without checking')),
               ],
             ],
           ),
