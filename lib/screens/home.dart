@@ -81,22 +81,48 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
         body: SafeArea(
-          child: ListView(
-            padding: pagePadding,
-            children: [
-              if (model.problem != null) ...[Text(model.problem!, style: const TextStyle(fontWeight: FontWeight.w600)), const SizedBox(height: 12)],
-              if (state == null)
-                const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: Text('Waiting for your computer…')))
-              else ...[
-                _TaskHeader(state: state),
-                if (model.visibleSlides.isNotEmpty) ...[const SizedBox(height: 16), _LiveView(slides: model.visibleSlides, link: widget.link, isRunning: state.isRunning)],
-                if (card != null) ...[const SizedBox(height: 16), CardPanel(key: ValueKey(card.id), card: card, link: widget.link)],
-                const SizedBox(height: 24),
-                if (state.log.isNotEmpty) Text('Steps', style: Theme.of(context).textTheme.titleSmall),
-                ...state.log.reversed.map((entry) => _LogRow(entry: entry)),
-              ],
-            ],
-          ),
+          child: state == null
+              ? ListView(
+                  padding: pagePadding,
+                  children: [
+                    if (model.problem != null) Text(model.problem!, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: Text('Waiting for your computer…'))),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Pinned: what the agent is doing and its screen stay in view while the card,
+                    // a question's answer box or the message box below are in use.
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (model.problem != null) ...[Text(model.problem!, style: const TextStyle(fontWeight: FontWeight.w600)), const SizedBox(height: 8)],
+                          _TaskHeader(state: state),
+                          if (model.visibleSlides.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _LiveView(slides: model.visibleSlides, link: widget.link, isRunning: state.isRunning, maxPictureHeight: livePictureHeight(context)),
+                          ],
+                          const SizedBox(height: 8),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: ListView(
+                        padding: pagePadding,
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        children: [
+                          if (card != null) ...[CardPanel(key: ValueKey(card.id), card: card, link: widget.link), const SizedBox(height: 24)],
+                          if (state.log.isNotEmpty) Text('Steps', style: Theme.of(context).textTheme.titleSmall),
+                          ...state.log.reversed.map((entry) => _LogRow(entry: entry)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
         ),
         bottomNavigationBar: state == null ? null : _BottomBar(state: state, card: card, link: widget.link),
       );
@@ -177,12 +203,21 @@ class _BottomBarState extends State<_BottomBar> {
   }
 }
 
+/// How tall the pinned live picture may be: a third of the screen, less while the keyboard is up
+/// (so the card or the box being typed in still fits below it).
+double livePictureHeight(BuildContext context) {
+  final media = MediaQuery.of(context);
+  final available = media.size.height - media.padding.vertical;
+  return media.viewInsets.bottom > 0 ? (available - media.viewInsets.bottom) * 0.28 : available * 0.34;
+}
+
 /// The latest screenshot, with the cursor flying to where the agent acts. Tap for every step.
 class _LiveView extends StatelessWidget {
-  const _LiveView({required this.slides, required this.link, required this.isRunning});
+  const _LiveView({required this.slides, required this.link, required this.isRunning, required this.maxPictureHeight});
   final List<Slide> slides;
   final RemoteLink link;
   final bool isRunning;
+  final double maxPictureHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -193,7 +228,12 @@ class _LiveView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ScreenPicture(slide: slides[last], from: pointBefore(slides, last)),
+          Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxPictureHeight),
+              child: ScreenPicture(slide: slides[last], from: pointBefore(slides, last)),
+            ),
+          ),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -242,7 +282,7 @@ class _TaskHeader extends StatelessWidget {
       children: [
         Text(statusLabel(state.status).toUpperCase(), style: text.labelMedium?.copyWith(letterSpacing: 1)),
         const SizedBox(height: 4),
-        Text(state.task.isEmpty ? 'No task right now. Start one on your computer.' : state.task, style: text.titleLarge),
+        Text(state.task.isEmpty ? 'No task right now. Start one on your computer.' : state.task, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
       ],
     );
   }
