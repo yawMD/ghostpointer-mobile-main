@@ -23,7 +23,7 @@ Future<void> main(List<String> arguments) async {
   Future<void> send(Map<String, Object> command) async => api.send(
     from: phoneId,
     to: invite.desktopId,
-    sealed: await sealFresh(plaintext: commandMessage(id: 'smoke-${DateTime.now().microsecondsSinceEpoch}-${count++}', sentAt: DateTime.now().millisecondsSinceEpoch, command: command), sender: keys, recipientPublicKey: invite.desktopPublicKey),
+    sealed: await sealFresh(plaintext: commandMessage(id: 'smoke-${DateTime.now().microsecondsSinceEpoch}-${count++}', sentAt: DateTime.now().millisecondsSinceEpoch, seq: DateTime.now().microsecondsSinceEpoch + count, command: command), sender: keys, recipientPublicKey: invite.desktopPublicKey),
   );
   await send(helloCommand(proof: await pairingProof(invite.secret, keys.publicKey)));
   await for (final (event, data) in api.stream(phoneId).timeout(const Duration(seconds: 30))) {

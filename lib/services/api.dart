@@ -10,9 +10,12 @@ import '../core/sealed_box.dart';
 import '../core/sse.dart';
 
 class ApiError implements Exception {
-  const ApiError(this.message, {this.isSignedOut = false});
+  const ApiError(this.message, {this.isSignedOut = false, this.isKeyTaken = false});
   final String message;
   final bool isSignedOut;
+
+  /// This phone's key belongs to another sign-in: make a new one.
+  final bool isKeyTaken;
   @override
   String toString() => message;
 }
@@ -43,6 +46,7 @@ class Api {
     }
     final body = _decode(response.body);
     if (response.statusCode == 401) throw const ApiError('Sign in again.', isSignedOut: true);
+    if (body['keyTaken'] == true) throw const ApiError('This phone needs a new key.', isKeyTaken: true);
     if (response.statusCode >= 300) throw ApiError(body['error'] is String ? body['error'] as String : "Couldn't $what (${response.statusCode}).");
     return body;
   }
@@ -63,6 +67,28 @@ class Api {
     final body = _decode(response.body);
     if (response.statusCode >= 300) throw ApiError(body['error'] is String ? body['error'] as String : "Couldn't send the email (${response.statusCode}).");
     return (requestId: body['requestId'] as String, pollSecret: body['pollSecret'] as String);
+  }
+
+  /// Sign-in with Clerk: a page to open in the browser, then poll as for an email link. Null when
+  /// this server has no Clerk sign-in (email only).
+  static Future<({String requestId, String pollSecret, Uri signInUrl})?> startClerkSignIn(String server) async {
+    final response = await http.post(Uri.parse('$server/v1/auth/clerk/start'), headers: {'content-type': 'application/json'}).timeout(const Duration(seconds: 20));
+    if (response.statusCode == 503) return null;
+    final body = _decode(response.body);
+    if (response.statusCode >= 300) throw ApiError(body['error'] is String ? body['error'] as String : "Couldn't start signing in (${response.statusCode}).");
+    final url = Uri.tryParse((body['signInUrl'] as String?) ?? '');
+    // Only ever open this server's own sign-in page.
+    if (url == null || url.origin != Uri.parse(server).origin || url.path != '/auth/clerk') throw const ApiError("The sign-in page isn't on this server, so it wasn't opened.");
+    return (requestId: body['requestId'] as String, pollSecret: body['pollSecret'] as String, signInUrl: url);
+  }
+
+  /// Ends this sign-in on the server (its paired devices go with it).
+  Future<void> signOut() async {
+    try {
+      await _client.post(Uri.parse('$server/v1/auth/sign-out'), headers: _headers).timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // Offline: forgotten on this phone anyway; the desktop can remove it too.
+    }
   }
 
   /// The session token once the link in the email was opened; null while waiting.

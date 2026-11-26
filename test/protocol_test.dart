@@ -77,11 +77,12 @@ void main() {
 
   group('commands', () {
     test('are wrapped with an id and time', () {
-      final message = jsonDecode(commandMessage(id: 'msg-00000001', sentAt: 42, command: answerCommand('card-0001', 'allow-once', text: '  blue ')));
+      final message = jsonDecode(commandMessage(id: 'msg-00000001', sentAt: 42, seq: 7, command: answerCommand('card-0001', 'allow-once', text: '  blue ')));
       expect(message, {
         'v': 1,
         'id': 'msg-00000001',
         'sentAt': 42,
+        'seq': 7,
         'command': {'type': 'answer', 'cardId': 'card-0001', 'answer': 'allow-once', 'text': 'blue'},
       });
       expect(helloCommand(), {'type': 'hello'});

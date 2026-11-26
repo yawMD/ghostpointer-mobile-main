@@ -27,10 +27,20 @@ class PairedDesktop {
   Map<String, String> toJson() => {'id': id, 'name': name, 'publicKey': publicKey, 'phoneId': phoneId};
 }
 
-const _storage = FlutterSecureStorage();
+/// This device only: never synced to iCloud Keychain or restored onto another phone from a backup.
+const _storage = FlutterSecureStorage(
+  iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device, synchronizable: false),
+);
 const _sessionKey = 'session';
 const _keyPairKey = 'remote-key';
 const _desktopKey = 'paired-desktop';
+const _counterKey = 'command-counter';
+
+Future<int> loadCommandCounter() async => int.tryParse(await _storage.read(key: _counterKey) ?? '') ?? 0;
+Future<void> saveCommandCounter(int value) => _storage.write(key: _counterKey, value: '$value');
+
+/// This phone's key was taken by another sign-in (or is being replaced): the next one is new.
+Future<void> forgetKeyPair() => _storage.delete(key: _keyPairKey);
 
 Map<String, dynamic>? _read(String? text) {
   if (text == null) return null;

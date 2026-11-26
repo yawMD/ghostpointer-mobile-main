@@ -1,5 +1,6 @@
 package com.ghostpointer.ghostpointer_mobile
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// FlutterFragmentActivity: local_auth (the app lock) needs it for the biometric prompt.
+class MainActivity : FlutterFragmentActivity()

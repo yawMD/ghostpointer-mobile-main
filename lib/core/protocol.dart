@@ -360,9 +360,10 @@ Object? parseDesktopMessage(String plaintext) {
 /// allow-once · allow-for-task · deny · stop
 typedef Answer = String;
 
-/// A command, wrapped with an id and time so the desktop can drop replays and stale ones.
-String commandMessage({required String id, required int sentAt, required Map<String, Object> command}) =>
-    jsonEncode({'v': remoteProtocolVersion, 'id': id, 'sentAt': sentAt, 'command': command});
+/// A command, wrapped with an id, its time and this phone's rising counter (seq), so the desktop
+/// drops replays (even after it restarts) and stale ones.
+String commandMessage({required String id, required int sentAt, required int seq, required Map<String, Object> command}) =>
+    jsonEncode({'v': remoteProtocolVersion, 'id': id, 'sentAt': sentAt, 'seq': seq, 'command': command});
 
 Map<String, Object> helloCommand({String? proof}) => {'type': 'hello', 'proof': ?proof};
 Map<String, Object> answerCommand(String cardId, Answer answer, {String? text}) => {

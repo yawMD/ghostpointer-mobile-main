@@ -79,7 +79,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await widget.link.unpair();
       widget.onLeave();
     } else if (choice == 'sign-out') {
-      await signOut();
+      // Ends the sign-in on the server too, which removes this phone from the computer.
+      await widget.link.signOutEverywhere();
       widget.onLeave();
     }
   }
