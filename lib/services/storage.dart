@@ -35,6 +35,10 @@ const _sessionKey = 'session';
 const _keyPairKey = 'remote-key';
 const _desktopKey = 'paired-desktop';
 const _counterKey = 'command-counter';
+const _listenNoticeKey = 'listen-notice-accepted';
+
+Future<bool> hasAcceptedListenNotice() async => await _storage.read(key: _listenNoticeKey) == 'yes';
+Future<void> acceptListenNotice() => _storage.write(key: _listenNoticeKey, value: 'yes');
 
 Future<int> loadCommandCounter() async => int.tryParse(await _storage.read(key: _counterKey) ?? '') ?? 0;
 Future<void> saveCommandCounter(int value) => _storage.write(key: _counterKey, value: '$value');

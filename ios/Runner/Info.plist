@@ -4,6 +4,8 @@
 <dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Ghostpointer asks for Face ID before it opens and before it approves or starts anything on your computer.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Listen uses the microphone to hear a conversation in the room and answer the questions in it. Only while the Listen screen is open.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Ghostpointer uses the camera only to scan the pairing code shown on your computer.</string>
 	<key>NSAppTransportSecurity</key>

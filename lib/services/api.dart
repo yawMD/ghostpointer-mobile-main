@@ -20,6 +20,12 @@ class ApiError implements Exception {
   String toString() => message;
 }
 
+class ListenDocument {
+  const ListenDocument({required this.id, required this.name});
+  final String id;
+  final String name;
+}
+
 class AgentChat {
   const AgentChat({required this.id, required this.title, required this.updatedAt});
   final String id;
@@ -171,6 +177,48 @@ class Api {
     final body = await _json(_client.post(Uri.parse('$server/v1/processes/$processId/fill'), headers: _headers, body: jsonEncode({'text': text})), 'read those details');
     final rows = body['rows'];
     return rows is List ? rows.whereType<Map>().map((row) => {for (final entry in row.entries) if (entry.key is String && entry.value is String) entry.key as String: entry.value as String}).toList() : [];
+  }
+
+  // ---------------------------------------------------------------- Listen
+
+  /// A short-lived speech-to-text address: audio goes from this phone straight to it, never through our server.
+  Future<Uri> listenTranscriptionUrl() async {
+    final body = await _json(_client.post(Uri.parse('$server/v1/stt-token?purpose=listen'), headers: _headers), 'start listening');
+    final url = Uri.tryParse((body['websocketUrl'] as String?) ?? '');
+    if (url == null || url.scheme != 'wss') throw const ApiError("Couldn't start listening.");
+    return url;
+  }
+
+  /// The documents uploaded for Listen (on the computer), to answer from.
+  Future<List<ListenDocument>> listenDocuments() async {
+    final body = await _json(_client.get(Uri.parse('$server/v1/documents'), headers: _headers), 'load your documents');
+    final list = body['documents'];
+    return list is List
+        ? list.whereType<Map>().where((document) => document['id'] is String && document['name'] is String).map((document) => ListenDocument(id: document['id'] as String, name: document['name'] as String)).toList()
+        : [];
+  }
+
+  /// An answer, as its text arrives. Counts as a question.
+  Stream<String> listenAnswer(Map<String, Object> body) async* {
+    final request = http.Request('POST', Uri.parse('$server/v1/listen/answer'))
+      ..headers.addAll({..._headers, 'accept': 'text/event-stream'})
+      ..body = jsonEncode(body);
+    final response = await _client.send(request).timeout(const Duration(seconds: 30));
+    if (response.statusCode == 401) throw const ApiError('Sign in again.', isSignedOut: true);
+    if (response.statusCode >= 300) {
+      final error = _decode(await response.stream.bytesToString());
+      throw ApiError(error['error'] is String ? error['error'] as String : "Couldn't get an answer (${response.statusCode}).");
+    }
+    var buffer = '';
+    await for (final chunk in response.stream.transform(utf8.decoder)) {
+      final step = advanceSse(buffer, chunk);
+      buffer = step.buffer;
+      for (final message in step.messages) {
+        final data = _decode(message.data);
+        if (data['type'] == 'text' && data['text'] is String) yield data['text'] as String;
+        if (data['type'] == 'error') throw ApiError(data['message'] is String ? data['message'] as String : "Couldn't get an answer.");
+      }
+    }
   }
 
   /// A step screenshot from Chats (needs this phone's sign-in).

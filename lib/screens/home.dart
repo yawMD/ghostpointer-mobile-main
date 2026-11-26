@@ -9,6 +9,7 @@ import '../services/storage.dart';
 import '../ui/screen_picture.dart';
 import '../ui/theme.dart';
 import 'history.dart';
+import 'listen.dart';
 import 'new_task.dart';
 import 'processes.dart';
 import 'slideshow.dart';
@@ -104,6 +105,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onSelected: (choice) => switch (choice) {
                 'watch-me' => _open(ProcessesScreen(link: widget.link)),
                 'history' => _open(HistoryScreen(link: widget.link)),
+                'listen' => _open(ListenScreen(api: widget.link.api)),
                 'settings' => state == null ? null : _openSettings(state),
                 _ => _menu(choice),
               },
@@ -111,6 +113,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 if (state != null) ...const [
                   PopupMenuItem(value: 'watch-me', child: Text('Watch me processes')),
                   PopupMenuItem(value: 'history', child: Text('Earlier tasks')),
+                  PopupMenuItem(value: 'listen', child: Text('Listen')),
                   PopupMenuItem(value: 'settings', child: Text('Settings')),
                   PopupMenuDivider(),
                 ],
@@ -165,6 +168,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 Expanded(child: OutlinedButton.icon(onPressed: () => _open(HistoryScreen(link: widget.link)), icon: const Icon(Icons.history), label: const Text('Earlier tasks'))),
                               ],
                             ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(onPressed: () => _open(ListenScreen(api: widget.link.api)), icon: const Icon(Icons.hearing), label: const Text('Listen')),
                             const SizedBox(height: 24),
                           ],
                           if (card != null) ...[CardPanel(key: ValueKey(card.id), card: card, link: widget.link), const SizedBox(height: 24)],
