@@ -1,0 +1,125 @@
+/// Calls to the Ghostpointer server. Thin: no decisions here, only HTTP.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../core/sealed_box.dart';
+import '../core/sse.dart';
+
+class ApiError implements Exception {
+  const ApiError(this.message, {this.isSignedOut = false});
+  final String message;
+  final bool isSignedOut;
+  @override
+  String toString() => message;
+}
+
+class Api {
+  Api({required this.server, required this.token, http.Client? client}) : _client = client ?? http.Client();
+  final String server;
+  final String token;
+  final http.Client _client;
+
+  Map<String, String> get _headers => {'authorization': 'Bearer $token', 'content-type': 'application/json'};
+
+  Future<Map<String, dynamic>> _json(Future<http.Response> request, String what) async {
+    final http.Response response;
+    try {
+      response = await request.timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw ApiError("Couldn't reach Ghostpointer ($what timed out).");
+    } catch (_) {
+      throw ApiError("Couldn't reach Ghostpointer. Check your connection.");
+    }
+    final body = _decode(response.body);
+    if (response.statusCode == 401) throw const ApiError('Sign in again.', isSignedOut: true);
+    if (response.statusCode >= 300) throw ApiError(body['error'] is String ? body['error'] as String : "Couldn't $what (${response.statusCode}).");
+    return body;
+  }
+
+  static Map<String, dynamic> _decode(String text) {
+    try {
+      final value = jsonDecode(text);
+      return value is Map<String, dynamic> ? value : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  // ---------------------------------------------------------------- sign-in (no token yet)
+
+  static Future<({String requestId, String pollSecret})> startSignIn(String server, String email) async {
+    final response = await http.post(Uri.parse('$server/v1/auth/start'), headers: {'content-type': 'application/json'}, body: jsonEncode({'email': email})).timeout(const Duration(seconds: 20));
+    final body = _decode(response.body);
+    if (response.statusCode >= 300) throw ApiError(body['error'] is String ? body['error'] as String : "Couldn't send the email (${response.statusCode}).");
+    return (requestId: body['requestId'] as String, pollSecret: body['pollSecret'] as String);
+  }
+
+  /// The session token once the link in the email was opened; null while waiting.
+  static Future<({String token, String email})?> pollSignIn(String server, String requestId, String pollSecret, String deviceName) async {
+    final response = await http
+        .post(Uri.parse('$server/v1/auth/poll'), headers: {'content-type': 'application/json'}, body: jsonEncode({'requestId': requestId, 'pollSecret': pollSecret, 'deviceName': deviceName}))
+        .timeout(const Duration(seconds: 20));
+    final body = _decode(response.body);
+    if (response.statusCode >= 300) throw ApiError(body['error'] is String ? body['error'] as String : "Couldn't sign in (${response.statusCode}).");
+    if (body['status'] == 'signed-in') return (token: body['sessionToken'] as String, email: (body['email'] as String?) ?? '');
+    if (body['status'] == 'expired') throw const ApiError('That sign-in link expired. Try again.');
+    return null;
+  }
+
+  // ---------------------------------------------------------------- Remote
+
+  /// Registers this phone (its public key); returns its device id.
+  Future<String> registerPhone(String name, String publicKey) async {
+    final body = await _json(_client.put(Uri.parse('$server/v1/remote/devices/self'), headers: _headers, body: jsonEncode({'kind': 'phone', 'name': name, 'publicKey': publicKey})), 'set up this phone');
+    return (body['device'] as Map)['id'] as String;
+  }
+
+  /// Pairs with the desktop whose code was scanned; returns the desktop as the server knows it.
+  Future<({String id, String name, String publicKey})> claimPairing(String code, String phoneId) async {
+    final body = await _json(_client.post(Uri.parse('$server/v1/remote/pairings/claim'), headers: _headers, body: jsonEncode({'code': code, 'phoneId': phoneId})), 'pair');
+    final desktop = body['desktop'] as Map;
+    return (id: desktop['id'] as String, name: desktop['name'] as String, publicKey: desktop['publicKey'] as String);
+  }
+
+  Future<void> unpair(String desktopId, String phoneId) async {
+    await _json(_client.delete(Uri.parse('$server/v1/remote/pairs/$desktopId/$phoneId'), headers: _headers), 'unpair');
+  }
+
+  Future<void> send({required String from, required String to, required SealedBox sealed}) async {
+    await _json(_client.post(Uri.parse('$server/v1/remote/messages'), headers: _headers, body: jsonEncode({'from': from, 'to': to, 'sealed': sealed.toJson()})), 'reach your computer');
+  }
+
+  Future<void> acknowledge(String device, List<String> ids) async {
+    if (ids.isEmpty) return;
+    await _json(_client.post(Uri.parse('$server/v1/remote/messages/ack'), headers: _headers, body: jsonEncode({'device': device, 'ids': ids})), 'clear messages');
+  }
+
+  /// This phone's live stream of events (event name, decoded data) until it closes.
+  Stream<(String, Map<String, dynamic>)> stream(String device) async* {
+    final request = http.Request('GET', Uri.parse('$server/v1/remote/stream?device=$device'))..headers.addAll({'authorization': 'Bearer $token', 'accept': 'text/event-stream'});
+    final http.StreamedResponse response;
+    try {
+      response = await _client.send(request).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw const ApiError("Couldn't reach Ghostpointer. Check your connection.");
+    }
+    if (response.statusCode == 401) throw const ApiError('Sign in again.', isSignedOut: true);
+    if (response.statusCode == 404) throw const ApiError('This phone was unpaired.');
+    if (response.statusCode >= 300) throw ApiError("Couldn't connect (${response.statusCode}).");
+    var buffer = '';
+    // No heartbeat for a minute means the connection quietly died.
+    await for (final chunk in response.stream.transform(utf8.decoder).timeout(const Duration(seconds: 60))) {
+      final step = advanceSse(buffer, chunk);
+      buffer = step.buffer;
+      for (final message in step.messages) {
+        yield (message.event, _decode(message.data));
+      }
+    }
+  }
+
+  void close() => _client.close();
+}
